@@ -20,7 +20,7 @@ import os
 import streamlit as st
 
 
-API_URL: str = os.getenv("API_URL", "http://api-nlp:8000")
+API_URL: str = os.getenv("API_URL", "http://localhost:8000")
 
 
 st.set_page_config(
@@ -52,11 +52,37 @@ if st.button("Analyser", type="primary", disabled=not texte.strip()):
     # - Affiche le sentiment dans un encadré coloré (st.success / st.warning /
     #   st.error selon la classe).
     # - Affiche les scores 5 étoiles bruts via st.bar_chart().
-    st.info("📡 Appel API à implémenter — Tâche 4 du brief M0-B2.")
-    st.code(
-        f'httpx.post("{API_URL}/predict", json={{"texte": "..."}}, timeout=10)',
-        language="python",
-    )
+    try:
+        import httpx
+
+        with st.spinner("Inférence en cours…"):
+
+            response = httpx.post(
+                f"{API_URL}/predict",
+                json={"texte": texte},
+                timeout=10.0,
+            )
+            response.raise_for_status()
+            data = response.json()
+
+            sentiment = data["sentiment"]
+            scores_5_stars = data["scores_5_stars"]
+
+            if sentiment == "positif":
+                st.success(f"Sentiment : {sentiment}")
+            elif sentiment == "neutre":
+                st.warning(f"Sentiment : {sentiment}")
+            else:
+                st.error(f"Sentiment : {sentiment}")
+
+            st.bar_chart(scores_5_stars)
+
+    except httpx.RequestError as e:
+        st.error(f"Erreur réseau : impossible de joindre l'API ({e})")
+    except httpx.HTTPStatusError as e:
+        st.error(f"Erreur HTTP : l'API a répondu avec un statut {e.response.status_code}")
+    except Exception as e:
+        st.error(f"Une erreur inattendue est survenue : {e}")
 
 with st.sidebar:
     st.markdown(f"**API URL** : `{API_URL}`")
