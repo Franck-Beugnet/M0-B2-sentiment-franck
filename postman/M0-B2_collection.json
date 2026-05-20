@@ -1,7 +1,8 @@
 {
   "info": {
+    "_postman_id": "m0b2-collection-v2",
     "name": "M0-B2 Aubergine Hôtels — sentiment FR",
-    "description": "Collection Postman de départ pour le brief M0-B2. Les requêtes `/health` et `/info` sont préremplies. Les requêtes `/predict` sont à compléter selon les cas que tu veux tester (happy path, cas limites, cas piégeux).",
+    "description": "Collection complète M0-B2.\n\n**Variable de collection** : `base_url` (défaut `http://localhost:8000`).\n\nOrganisée en 4 dossiers :\n1. Sanity checks — health & info\n2. Happy path — les 3 classes métier\n3. Cas limites & erreurs — validations 422 / 404\n4. Cas piégeux — ironie, review mixte, hors-domaine",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -13,101 +14,535 @@
   ],
   "item": [
     {
-      "name": "GET /health",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{base_url}}/health",
-          "host": ["{{base_url}}"],
-          "path": ["health"]
+      "name": "1 — Sanity checks",
+      "item": [
+        {
+          "name": "GET /health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('status = ok', () => pm.expect(body.status).to.eql('ok'));",
+                  "pm.test('model_loaded = true', () => pm.expect(body.model_loaded).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Vérifie que le service est up et que le modèle CamemBERT est chargé en mémoire (`model_loaded: true`). À exécuter en premier avant toute autre requête."
+          },
+          "response": []
         },
-        "description": "Statut du service. `model_loaded:true` quand le modèle CamemBERT est prêt."
-      },
-      "response": []
+        {
+          "name": "GET /info",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('model_name présent', () => pm.expect(body.model_name).to.be.a('string').and.not.empty);",
+                  "pm.test('native_classes contient 5 étoiles', () => pm.expect(body.native_classes).to.include('1 star').and.include('5 stars'));",
+                  "pm.test('target_classes contient les 3 classes métier', () => {",
+                  "  pm.expect(body.target_classes).to.include('négatif');",
+                  "  pm.expect(body.target_classes).to.include('neutre');",
+                  "  pm.expect(body.target_classes).to.include('positif');",
+                  "});",
+                  "pm.test('max_length est un entier positif', () => pm.expect(body.max_length).to.be.above(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/info",
+              "host": ["{{base_url}}"],
+              "path": ["info"]
+            },
+            "description": "Métadonnées du service : nom du modèle HF, classes natives 5★, classes cibles 3, longueur max autorisée."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /route-inexistante — 404 attendu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/unknown-route",
+              "host": ["{{base_url}}"],
+              "path": ["unknown-route"]
+            },
+            "description": "Toute route non déclarée doit retourner 404 (comportement FastAPI par défaut)."
+          },
+          "response": []
+        }
+      ]
     },
     {
-      "name": "GET /info",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{base_url}}/info",
-          "host": ["{{base_url}}"],
-          "path": ["info"]
+      "name": "2 — Happy path (/predict)",
+      "item": [
+        {
+          "name": "POST /predict — positif",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('sentiment = positif', () => pm.expect(body.sentiment).to.eql('positif'));",
+                  "pm.test('scores_5_stars contient 5 entrées', () => pm.expect(Object.keys(body.scores_5_stars)).to.have.length(5));",
+                  "pm.test('somme des scores ≈ 1', () => {",
+                  "  const total = Object.values(body.scores_5_stars).reduce((a, b) => a + b, 0);",
+                  "  pm.expect(total).to.be.closeTo(1.0, 0.01);",
+                  "});",
+                  "pm.test('model_name présent', () => pm.expect(body.model_name).to.be.a('string').and.not.empty);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Personnel charmant, chambre impeccable, petit-déjeuner copieux. On reviendra avec plaisir !\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Review clairement positive (id=2 du sample). Attendu : `sentiment = positif`."
+          },
+          "response": []
         },
-        "description": "Métadonnées du service : nom du modèle, classes natives 5★, classes cibles 3 (négatif/neutre/positif), max length texte."
-      },
-      "response": []
+        {
+          "name": "POST /predict — négatif",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('sentiment = négatif', () => pm.expect(body.sentiment).to.eql('négatif'));",
+                  "pm.test('scores_5_stars contient 5 entrées', () => pm.expect(Object.keys(body.scores_5_stars)).to.have.length(5));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Accueil glacial à la réception, chambre froide et bruyante, nous ne reviendrons pas.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Review clairement négative (id=1 du sample). Attendu : `sentiment = négatif`."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /predict — neutre",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('sentiment = neutre', () => pm.expect(body.sentiment).to.eql('neutre'));",
+                  "pm.test('scores_5_stars contient 5 entrées', () => pm.expect(Object.keys(body.scores_5_stars)).to.have.length(5));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Établissement standard, conforme à la description. Rien à signaler de particulier.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Review neutre sans polarité marquée (id=9 du sample). Attendu : `sentiment = neutre`."
+          },
+          "response": []
+        }
+      ]
     },
     {
-      "name": "POST /predict — review positive",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"texte\": \"Personnel charmant, chambre impeccable, petit-déjeuner copieux. On reviendra !\"\n}"
+      "name": "3 — Cas limites & erreurs",
+      "item": [
+        {
+          "name": "POST /predict — texte vide → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('detail présent', () => pm.expect(body).to.have.property('detail'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Pydantic `min_length=1` : une chaîne vide doit déclencher une erreur de validation 422."
+          },
+          "response": []
         },
-        "url": {
-          "raw": "{{base_url}}/predict",
-          "host": ["{{base_url}}"],
-          "path": ["predict"]
+        {
+          "name": "POST /predict — espaces uniquement → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('detail présent', () => pm.expect(body).to.have.property('detail'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"     \"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Le validator `texte_non_blanc` de Pydantic doit rejeter un texte composé uniquement d'espaces (422)."
+          },
+          "response": []
         },
-        "description": "Cas valide attendu : sentiment = 'positif'."
-      },
-      "response": []
+        {
+          "name": "POST /predict — champ texte absent → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('detail mentionne texte manquant', () => {",
+                  "  const detail = JSON.stringify(body.detail);",
+                  "  pm.expect(detail).to.include('texte');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"comment\": \"champ texte absent du payload\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Le champ `texte` est requis (`Field(...)`). Un body sans ce champ doit renvoyer 422."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /predict — body malformé (JSON invalide) → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{ texte: 'pas du JSON valide' }",
+              "options": { "raw": { "language": "text" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Body non parseable (clés sans guillemets). FastAPI doit retourner 422."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /predict — texte > MAX_TEXT_LENGTH (2001 car.) → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('detail présent', () => pm.expect(body).to.have.property('detail'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Hôtel correct sans surprise. Le personnel est poli et la chambre propre. Situation centrale pratique. Petit-déjeuner honnête mais sans originalité. On peut y passer une nuit sans problème. Fin.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Texte de 2001 caractères (> `MAX_TEXT_LENGTH=2000`). Doit être rejeté par Pydantic avec 422.\n\n> Note : la limite est contrôlée côté Pydantic via `max_length` ou via un validator métier selon l'implémentation."
+          },
+          "response": []
+        }
+      ]
     },
     {
-      "name": "POST /predict — review négative",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"texte\": \"Accueil glacial à la réception, chambre froide et bruyante, nous ne reviendrons pas.\"\n}"
+      "name": "4 — Cas piégeux (KO attendus)",
+      "item": [
+        {
+          "name": "POST /predict — ironie (id=5, KO connu)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('[INFO] sentiment retourné (attendu négatif — peut être KO)', () => {",
+                  "  console.log('Sentiment prédit :', body.sentiment, '— attendu : négatif');",
+                  "  pm.expect(['négatif', 'neutre', 'positif']).to.include(body.sentiment);",
+                  "});",
+                  "pm.test('[ALERTE] KO si prédit positif au lieu de négatif', () => {",
+                  "  if (body.sentiment === 'positif') {",
+                  "    console.warn('KO confirmé : ironie non détectée, modèle prédit positif');",
+                  "  }",
+                  "  pm.expect(true).to.be.true;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Personnel charmant, comme une porte de prison. Trois quarts d'heure d'attente au check-in.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "**Cas KO attendu** (id=5 du sample). Ironie non détectée : *\"Personnel charmant\"* est lu littéralement.\n\n- Sentiment attendu (vérité terrain) : `négatif`\n- Sentiment prédit par le modèle : probablement `positif`\n\nLe test ne fait pas échouer la suite — il log l'écart en console."
+          },
+          "response": []
         },
-        "url": {
-          "raw": "{{base_url}}/predict",
-          "host": ["{{base_url}}"],
-          "path": ["predict"]
+        {
+          "name": "POST /predict — ironie conditionnelle (id=26, KO connu)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('[INFO] sentiment retourné (attendu négatif — peut être KO)', () => {",
+                  "  console.log('Sentiment prédit :', body.sentiment, '— attendu : négatif');",
+                  "  pm.expect(['négatif', 'neutre', 'positif']).to.include(body.sentiment);",
+                  "});",
+                  "pm.test('[ALERTE] KO si prédit positif au lieu de négatif', () => {",
+                  "  if (body.sentiment === 'positif') {",
+                  "    console.warn('KO confirmé : ironie conditionnelle non détectée — l\\'endroit rêvé pris au premier degré');",
+                  "  }",
+                  "  pm.expect(true).to.be.true;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Si vous aimez attendre 25 minutes pour un check-in, c'est l'endroit rêvé. Sinon, passez votre chemin.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "**Cas KO attendu** (id=26 du sample). Ironie conditionnelle : *\"l'endroit rêvé\"* est capté positivement sans la condition sarcastique.\n\n- Sentiment attendu : `négatif`\n- Sentiment prédit : probablement `positif`"
+          },
+          "response": []
         },
-        "description": "Cas valide attendu : sentiment = 'négatif'."
-      },
-      "response": []
-    },
-    {
-      "name": "POST /predict — texte vide (422 attendu)",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"texte\": \"\"\n}"
+        {
+          "name": "POST /predict — review mixte (id=4, KO connu)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('[INFO] sentiment retourné (attendu neutre — peut être KO)', () => {",
+                  "  console.log('Sentiment prédit :', body.sentiment, '— attendu : neutre');",
+                  "  pm.expect(['négatif', 'neutre', 'positif']).to.include(body.sentiment);",
+                  "});",
+                  "pm.test('[ALERTE] KO si prédit positif au lieu de neutre', () => {",
+                  "  if (body.sentiment === 'positif') {",
+                  "    console.warn('KO confirmé : termes positifs dominants (superbe, vue) écrasent le signal négatif');",
+                  "  }",
+                  "  pm.expect(true).to.be.true;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"Chambre superbe avec vue sur le port mais petit-déjeuner décevant et service très lent.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "**Cas KO attendu** (id=4 du sample). Review mixte : les termes positifs (*superbe*, *vue sur le port*) dominent lexicalement.\n\n- Sentiment attendu : `neutre`\n- Sentiment prédit : probablement `positif`"
+          },
+          "response": []
         },
-        "url": {
-          "raw": "{{base_url}}/predict",
-          "host": ["{{base_url}}"],
-          "path": ["predict"]
-        },
-        "description": "Validation Pydantic : texte vide doit renvoyer 422."
-      },
-      "response": []
+        {
+          "name": "POST /predict — hors domaine (texte anglais)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200 — API ne plante pas sur un texte hors domaine', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('[INFO] résultat hors domaine loggé', () => {",
+                  "  console.log('Sentiment prédit sur texte EN :', body.sentiment);",
+                  "  console.log('Scores bruts :', JSON.stringify(body.scores_5_stars));",
+                  "  pm.expect(['négatif', 'neutre', 'positif']).to.include(body.sentiment);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texte\": \"The room was absolutely terrible, dirty and noisy. I will never come back.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/predict",
+              "host": ["{{base_url}}"],
+              "path": ["predict"]
+            },
+            "description": "Texte en anglais soumis à un modèle entraîné uniquement en français.\n\n**Comportement attendu** : l'API ne doit pas planter (200), mais le résultat est non fiable — les scores bruts seront probablement distribués de façon uniforme ou erratique. Ce test vérifie la robustesse de l'API face à un usage hors domaine."
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }

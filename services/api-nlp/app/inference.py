@@ -57,6 +57,45 @@ def map_stars_to_sentiment(star_label: str) -> Sentiment:
     else:
         raise ValueError(f"Label inattendu : {star_label}")
 
+
+def map_stars_to_sentiment_v2(star_label: str, scores: dict[str, float]) -> Sentiment:
+    """Variante avec arbitrage par somme de probabilités voisines sur les labels frontières.
+
+    Pour les labels non-frontières (1★, 3★, 5★), le comportement est identique à v1.
+    Pour les labels frontières :
+      - argmax = '2 stars' : compare P(1★) vs P(3★)
+          → négatif si P('1 star') > P('3 stars'), neutre sinon.
+      - argmax = '4 stars' : compare P(5★) vs P(3★)
+          → positif si P('5 stars') > P('3 stars'), neutre sinon.
+
+    Équivalence mathématique :
+      sum(P1+P2) vs sum(P2+P3)  =>  P2 s'annule  =>  P1 vs P3
+      sum(P4+P5) vs sum(P3+P4)  =>  P4 s'annule  =>  P5 vs P3
+
+    Args:
+        star_label: label argmax produit par le modèle (ex: '4 stars').
+        scores: dict complet des 5 probabilités (ex: {'1 star': 0.05, ...}).
+
+    Returns:
+        Sentiment 3 classes.
+
+    Raises:
+        ValueError: si `star_label` n'est pas dans le format attendu.
+    """
+    if star_label == "1 star":
+        return "négatif"
+    elif star_label == "2 stars":
+        return "négatif" if scores["1 star"] > scores["3 stars"] else "neutre"
+    elif star_label == "3 stars":
+        return "neutre"
+    elif star_label == "4 stars":
+        return "positif" if scores["5 stars"] > scores["3 stars"] else "neutre"
+    elif star_label == "5 stars":
+        return "positif"
+    else:
+        raise ValueError(f"Label inattendu : {star_label}")
+
+
 def predict_sentiment(pipeline: Any, text: str, model_name: str) -> SentimentOut:
     """Inférence de sentiment sur un texte FR.
 
@@ -86,7 +125,8 @@ def predict_sentiment(pipeline: Any, text: str, model_name: str) -> SentimentOut
 
     scores_5_stars = {res["label"]: res["score"] for res in results}
     label_argmax = max(scores_5_stars, key=scores_5_stars.get)
-    sentiment = map_stars_to_sentiment(label_argmax)
+    #sentiment = map_stars_to_sentiment(label_argmax)
+    sentiment = map_stars_to_sentiment_v2(label_argmax, scores_5_stars)
     latency_ms = (end_time - start_time) * 1000
 
     # Troncature RGPD : on ne persiste jamais plus de 80 caractères du texte
