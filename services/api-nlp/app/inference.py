@@ -80,8 +80,6 @@ def predict_sentiment(pipeline: Any, text: str, model_name: str) -> SentimentOut
     #    classe métier.
     # 6. Renvoyer un `SentimentOut(...)`.
 
-    logger.info(f"Début d'inférence — text: {text}, model_name: {model_name}")
-
     start_time = time.perf_counter()
     results = pipeline(text, top_k=None)
     end_time = time.perf_counter()
@@ -91,7 +89,14 @@ def predict_sentiment(pipeline: Any, text: str, model_name: str) -> SentimentOut
     sentiment = map_stars_to_sentiment(label_argmax)
     latency_ms = (end_time - start_time) * 1000
 
-    logger.info(f"inference — text: {text}, scores_5_stars: {scores_5_stars}, sentiment: {sentiment}, latency_ms: {latency_ms:.2f} ms")
+    # Troncature RGPD : on ne persiste jamais plus de 80 caractères du texte
+    _text_preview = text[:80] + ("…" if len(text) > 80 else "")
+    logger.info(
+        "predict | text={!r} | sentiment={} | latency_ms={:.1f}",
+        _text_preview,
+        sentiment,
+        latency_ms,
+    )
 
     return SentimentOut(
         sentiment=sentiment,

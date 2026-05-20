@@ -27,6 +27,21 @@ from app.schemas import HealthOut, InfoOut, ReviewIn, SentimentOut
 logger.remove()
 logger.add(sys.stderr, level="INFO", backtrace=False, diagnose=False)
 
+# --- Sink fichier rotatif (RGPD-friendly : le texte y sera tronqué à 80 car.) ---
+# Le dossier logs/ est monté en volume dans le compose (./logs:/app/logs).
+# En local hors-Docker, les logs atterrissent dans logs/ à la racine du projet.
+_LOG_FILE = os.path.join(os.getenv("LOG_DIR", "logs"), "api.log")
+logger.add(
+    _LOG_FILE,
+    level="INFO",
+    rotation="5 MB",
+    retention="7 days",
+    compression="zip",
+    backtrace=False,
+    diagnose=False,
+    encoding="utf-8",
+)
+
 
 # --- Filtre access log uvicorn : on n'affiche pas les pings healthcheck ---
 # Sans ce filtre, le healthcheck Docker (toutes les 30 s) pollue les logs
